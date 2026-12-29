@@ -38,7 +38,7 @@ under both **Camera** and **Accessibility**, then restart the terminal.
 ### Options
 
 ```
-virtualmouse --camera 1          # use an external camera
+virtualmouse --camera 1          # pick a camera (default: first one with a picture)
 virtualmouse --monitor 1         # drive the second monitor
 virtualmouse --margin 0.2        # smaller hand movements cover the whole screen
 virtualmouse --smoothing 0.5     # steadier pointer, a bit more lag

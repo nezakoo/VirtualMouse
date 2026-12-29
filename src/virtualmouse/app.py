@@ -37,7 +37,8 @@ def model_path() -> Path:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="virtualmouse", description=__doc__)
-    p.add_argument("--camera", type=int, default=0, help="camera index (default 0)")
+    p.add_argument("--camera", type=int, default=None,
+                   help="camera index (default: first camera that shows a picture)")
     p.add_argument("--monitor", type=int, default=None, help="monitor index (default: primary)")
     p.add_argument("--margin", type=float, default=0.15, help="frame edge to ignore, 0-0.4 (default 0.15)")
     p.add_argument("--smoothing", type=float, default=1.0,
@@ -46,6 +47,33 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--no-preview", action="store_true", help="don't show the camera window")
     p.add_argument("--dry-run", action="store_true", help="track and print gestures, don't touch the mouse")
     return p.parse_args(argv)
+
+
+def open_camera(index: int | None):
+    """Open the given camera, or the first one that sends a real (not black) picture.
+
+    Macs often list an iPhone Continuity Camera or a virtual camera first, and
+    those can open fine but send only black frames.
+    """
+    import cv2
+
+    candidates = [index] if index is not None else range(5)
+    for i in candidates:
+        cap = cv2.VideoCapture(i)
+        if not cap.isOpened():
+            continue
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        for _ in range(30):  # cameras need a few frames to warm up
+            ok, frame = cap.read()
+            if ok and frame is not None and frame.mean() > 3:
+                print(f"Using camera {i} ({frame.shape[1]}x{frame.shape[0]})", file=sys.stderr)
+                return cap
+        if index is not None:
+            print(f"Camera {i} only sends black frames; using it anyway.", file=sys.stderr)
+            return cap
+        cap.release()
+    return None
 
 
 def pick_screen(index: int | None):
@@ -99,13 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     from virtualmouse.controller import GestureMouse, Settings
     from virtualmouse.gestures import Gesture, GestureClassifier, to_points
 
-    cap = cv2.VideoCapture(args.camera)
-    if not cap.isOpened():
-        print(f"Can't open camera {args.camera}. On macOS, allow Camera access for your terminal "
-              "in System Settings > Privacy & Security > Camera.", file=sys.stderr)
+    cap = open_camera(args.camera)
+    if cap is None:
+        print("No camera with a picture found. On macOS, allow Camera access for your terminal "
+              "in System Settings > Privacy & Security > Camera, or pass --camera N.", file=sys.stderr)
         return 1
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
     landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(model_path())),
