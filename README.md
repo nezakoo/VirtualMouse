@@ -1,47 +1,84 @@
 # VirtualMouse
 
-Control the mouse pointer with your hand through a webcam. MediaPipe tracks
-21 hand landmarks per frame and the script maps finger gestures to mouse
-actions.
+Control your mouse pointer with one hand in front of a webcam.
+[MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
+finds 21 points on your hand every frame, and a small gesture state machine
+turns them into pointer moves, clicks, drags and scrolling.
 
 ## Gestures
 
-| Fingers up | Action |
+| Gesture | Action |
 |---|---|
-| Index only | Move the pointer |
-| Index + middle | Left click |
-| Index + middle, held close together | Double click |
-| Index + middle + ring | Right click |
-| All four fingers | Scroll in any direction |
-| Middle only | Quit |
+| Index finger up | Move the pointer |
+| Tap thumb to index fingertip | Left click (tap twice fast for a double click) |
+| Hold thumb to index fingertip | Drag, release the pinch to drop |
+| Tap thumb to middle fingertip | Right click |
+| Index + middle up (V), move hand up/down | Scroll |
+| Fist, open palm, or no hand | Nothing (reposition your hand freely) |
 
-Press `q` in the webcam window to quit as well.
+Keys in the preview window: `p` pause/resume, `q` or `Esc` quit.
 
-Built in 2022 as an improved take on the classic OpenCV + MediaPipe virtual
-mouse.
+## Install and run
+
+Needs Python 3.10+ and a webcam.
+
+```bash
+git clone https://github.com/nezakoo/VirtualMouse.git
+cd VirtualMouse
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+virtualmouse
+```
+
+The first run downloads the hand model (~8 MB) to `~/.cache/virtualmouse/`.
+
+On macOS, allow your terminal app in System Settings > Privacy & Security
+under both **Camera** and **Accessibility**, then restart the terminal.
+
+### Options
+
+```
+virtualmouse --camera 1          # use an external camera
+virtualmouse --monitor 1         # drive the second monitor
+virtualmouse --margin 0.2        # smaller hand movements cover the whole screen
+virtualmouse --smoothing 0.5     # steadier pointer, a bit more lag
+virtualmouse --dry-run           # print gestures, don't touch the mouse
+virtualmouse --no-preview        # no camera window (quit with Ctrl+C)
+```
 
 ## How it works
 
-- `cv2.VideoCapture` reads frames from the webcam (`0` is the built-in camera,
-  `1` an external one).
-- `mediapipe.solutions.hands` finds one hand and returns its landmarks.
-- The index fingertip is mapped from the camera frame to the screen size
-  (via `screeninfo`).
-- `pynput` moves the pointer and sends clicks.
-
-## Run it
-
-```bash
-pip install opencv-python mediapipe numpy pynput screeninfo
-python MyVmouse.py
+```
+webcam frame -> mirror -> MediaPipe HandLandmarker (VIDEO mode)
+             -> GestureClassifier  (geometry on landmarks, pinch hysteresis)
+             -> GestureMouse       (debounce, click/drag/scroll state machine)
+             -> One Euro filter    (smooth pointer without lag)
+             -> pynput / Quartz    (OS mouse events)
 ```
 
-On macOS, give your terminal Camera and Accessibility permissions
-(System Settings → Privacy & Security), otherwise the pointer won't move.
+- **Pointer anchor** is the index knuckle, not the fingertip, so the pointer
+  stays still while you pinch to click.
+- **Finger state** compares fingertip and middle-joint distance to the wrist,
+  so it works for either hand and any hand angle.
+- **Pinches** are measured relative to hand size (works near or far from the
+  camera), use separate on/off thresholds so clicks don't flicker, and only
+  count when the finger reaches out, so a thumb resting on a curled finger
+  is not a click.
+- **Clicks fire on release** of a short pinch; a long pinch becomes a drag.
+  On macOS double clicks carry the click count, so Finder and editors see them.
+- **The active area** is the middle of the camera frame (`--margin`), so you
+  can reach screen corners without your hand leaving the frame.
 
-To build a standalone macOS app with py2app:
+## Development
 
 ```bash
-pip install py2app
-python setup.py py2app
+pip install -e '.[dev]'
+pytest
+ruff check .
 ```
+
+Tests cover the gesture classifier, the click/drag/scroll state machine and
+the filter with synthetic hand landmarks, so they run without a camera.
+
+History: first written in 2021 on the old `mediapipe.solutions` API, rewritten
+in 2026 on the MediaPipe Tasks API.
